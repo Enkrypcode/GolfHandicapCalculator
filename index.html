@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Golf Handicap Calculator</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+    body{
+        font-family:Poppins,Arial; 
+        background:#eef3ff;padding:25px;transition:.3s;
+    }
+    body.dark{background:#121212;color:#fff;}
+    h2{color:#1e4b9e;margin-bottom:10px;}
+    body.dark h2{color:#91b9ff;}
+
+    table{
+        width:100%;border-collapse:collapse;margin-top:10px;
+        background:white;border-radius:6px;overflow:hidden;
+    }
+    body.dark table{background:#1b1b1b;color:#fff;}
+    th,td{border:1px solid #ccc;padding:8px;text-align:center;}
+    th{background:#1e4b9e;color:white;}
+    input{
+        width:100%;padding:6px;border-radius:4px;border:1px solid #aaa;
+        background:white;
+    }
+    body.dark input{background:#2b2b2b;color:white;border:1px solid #666;}
+
+    .bar{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;}
+    button{
+        padding:10px 16px;border:none;background:#1e4b9e;color:white;
+        border-radius:4px;font-weight:600;cursor:pointer;transition:.25s;
+    }
+    button:hover{background:#113977;}
+
+    #modeSwitch{
+        position:fixed;top:20px;right:20px;padding:8px 12px;font-size:13px;
+        background:#ffbe26;font-weight:bold;border-radius:6px;color:#000;
+    }
+
+    .result{
+        margin-top:20px;padding:14px;background:#fff;border-left:6px solid #1e4b9e;
+        border-radius:6px;font-size:18px;
+    }
+    body.dark .result{background:#1e1e1e;border-left-color:#91b9ff;}
+
+    #graphBox{
+    margin-top:25px;
+    background:white;
+    padding:20px;
+    border-radius:8px;
+    height:300px;         /* <— WAJIB supaya grafik terlihat */
+    }
+
+    body.dark #graphBox{background:#1b1b1b;}
+</style>
+</head>
+
+<body>
+
+<button id="modeSwitch" onclick="darkMode()">🌙 Dark Mode</button>
+<h2>Golf Handicap Calculator — V3 + Course 📍</h2>
+
+<table id="scoreTable">
+    <tr>
+        <th>Course</th>  <!-- NEW -->
+        <th>Gross</th>
+        <th>CR</th>
+        <th>Slope</th>
+        <th>Diff</th>
+    </tr>
+</table>
+
+<div class="bar">
+    <button onclick="addRow()">+ Tambah Ronde</button>
+    <button onclick="calculate()">Hitung Handicap</button>
+    <button onclick="saveData()">💾 Save</button>
+    <button onclick="exportPDF()">📄 Export PDF</button>
+    <button onclick="resetData()">🗑 Reset</button>
+    <button onclick="generateDummy()">🎲 Dummy Data</button>
+</div>
+
+<div id="resultBox" class="result" style="display:none;"></div>
+
+<div id="graphBox" style="display:none;">
+    <h3>📈 Grafik Differential</h3>
+    <canvas id="chart"></canvas>
+</div>
+
+<script>
+let chart;
+
+// DARK MODE
+function darkMode(){
+    document.body.classList.toggle('dark');
+}
+
+// TAMBAH RONDE + kolom Course baru
+function addRow(g="",cr="",s="",course=""){
+    let r=document.getElementById("scoreTable").insertRow();
+    r.insertCell().innerHTML=`<input type="text" value="${course}" placeholder="Ex: Pondok Cabe">`;
+    r.insertCell().innerHTML=`<input type="number" value="${g}">`;
+    r.insertCell().innerHTML=`<input type="number" step="0.1" value="${cr}">`;
+    r.insertCell().innerHTML=`<input type="number" value="${s}">`;
+    r.insertCell().innerHTML=`<span>-</span>`;
+}
+
+
+// HITUNG HANDICAP
+function calculate(){
+    let rows=document.getElementById("scoreTable").rows;
+    let diffs=[];
+
+    for(let i=1;i<rows.length;i++){
+        let g =parseFloat(rows[i].cells[1].children[0].value);
+        let cr=parseFloat(rows[i].cells[2].children[0].value);
+        let s =parseFloat(rows[i].cells[3].children[0].value);
+
+        if(!isNaN(g) && !isNaN(cr) && !isNaN(s)){
+            let d=((g-cr)*113)/s;
+            d=parseFloat(d.toFixed(1));
+            rows[i].cells[4].innerHTML=d;
+            diffs.push(d);
+        }
+    }
+    if(diffs.length<3) return alert("Minimal 3 ronde dulu ya.");
+
+    diffs.sort((a,b)=>a-b);
+    let use= diffs.length>=20?8: diffs.length>=14?5: diffs.length>=10?3: diffs.length>=6?2:1;
+    let HI =( (diffs.slice(0,use).reduce((a,b)=>a+b) / use) *0.96 ).toFixed(1);
+
+    resultBox.style.display="block";
+    resultBox.innerHTML=`<b>Handicap Index = ${HI}</b><br><small>Best ${use} → ${diffs.slice(0,use)}</small>`;
+
+    drawChart(diffs);
+}
+
+
+// CHART
+function drawChart(arr){
+    document.getElementById("graphBox").style.display="block";
+    if(chart) chart.destroy();
+
+    const ctx = document.getElementById("chart").getContext("2d");
+
+    chart = new Chart(ctx,{
+        type: "line",
+        data:{
+            labels: arr.map((_,i)=>`Ronde ${i+1}`),
+            datasets:[{
+                label:"Score Differential",
+                data:arr,
+                borderWidth:2,
+                tension:0.3,               // 🔥 agar grafik smooth
+                pointRadius:4,              // titik terlihat
+                borderColor:"#1E4B9E",      // warna garis
+                backgroundColor:"#4f7ff5"   // warna titik
+            }]
+        },
+        options:{
+            responsive:true,
+            maintainAspectRatio:false,      // 🔥 ini yang bikin muncul di mobile!
+            scales:{ y:{ beginAtZero:false }}
+        }
+    });
+}
+
+
+
+// SAVE
+function saveData(){
+    let tbl=document.getElementById("scoreTable");
+    let list=[];
+    for(let i=1;i<tbl.rows.length;i++){
+        list.push({
+            course: tbl.rows[i].cells[0].children[0].value,
+            g:tbl.rows[i].cells[1].children[0].value,
+            cr:tbl.rows[i].cells[2].children[0].value,
+            s:tbl.rows[i].cells[3].children[0].value
+        });
+    }
+    localStorage.setItem("HCPDATA",JSON.stringify(list));
+    alert("Data saved ✔");
+}
+
+
+// LOAD
+window.onload=()=>{
+    let d=JSON.parse(localStorage.getItem("HCPDATA")||"[]");
+    if(d.length==0) addRow();
+    else d.forEach(x=>addRow(x.g,x.cr,x.s,x.course));
+}
+
+
+// DUMMY
+function generateDummy(){
+    scoreTable.innerHTML=`<tr><th>Course</th><th>Gross</th><th>CR</th><th>Slope</th><th>Diff</th></tr>`;
+    let course=["Pondok Cabe","BSD","Modern","Senayan","Cengkareng","Pondok Indah"];
+    for(let i=0;i<20;i++)
+        addRow(Math.floor(Math.random()*30+82),(67+Math.random()*7).toFixed(1),Math.floor(Math.random()*30+115),course[(i%6)]);
+    alert("Dummy OK (20 ronde) 🎉");
+}
+
+
+// EXPORT PDF
+async function exportPDF(){
+    const {jsPDF}=window.jspdf;
+    const pdf=new jsPDF("p","mm","a4");
+
+    await html2canvas(document.body,{scale:1.8}).then(c=>{
+        let img=c.toDataURL("image/png");
+        let w=200,h=c.height*w/c.width;
+        pdf.addImage(img,"PNG",5,5,w,h);
+        pdf.save("handicap.pdf");
+    });
+}
+
+// RESET
+function resetData(){
+    localStorage.removeItem("HCPDATA");
+    location.reload();
+}
+</script>
+</body>
+</html>
